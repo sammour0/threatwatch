@@ -2,7 +2,7 @@
 
 Posts these to Discord:
 - **CISA KEV**: newly confirmed exploited CVEs
-- **NVD**: new CVEs with CVSS ≥ 9.0, or any CVE that mentions your watch keywords
+- **NVD**: new CVEs with CVSS ≥ 7.0, or any CVE that mentions your watch keywords
 - **ransomware.live**: new victims from ransomware (dark web) leak sites, with no Tor needed
 - **Security news**: BleepingComputer, The Hacker News, The Record, SANS ISC
 

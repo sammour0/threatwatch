@@ -34,7 +34,7 @@ import requests
 # ============================== CONFIG ==============================
 CONFIG = {
     # NVD: post any new CVE with a CVSS base score >= this ...
-    "min_cvss": 9.0,
+    "min_cvss": 7.0,
     # ... or any new CVE / KEV / victim / headline mentioning one of these
     # (case-insensitive). Matches also get the mention below.
     "watch_keywords": [
