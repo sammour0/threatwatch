@@ -332,6 +332,82 @@ def check_news(state, dry):
     state["news"] += send_items("news", items, dry)
 
 
+
+# ------------------------------ digest ------------------------------
+def section(kind, title, lines, dry):
+    body, used = [], 0
+    for ln in lines:
+        if used + len(ln) + 1 > 3900:
+            body.append(f"…and {len(lines) - len(body)} more")
+            break
+        body.append(ln)
+        used += len(ln) + 1
+    embed = {"title": title, "color": COLORS[kind],
+             "description": "\n".join(body) or "Nothing in this window.",
+             "timestamp": now_utc().isoformat()}
+    return post(kind, [embed], dry=dry)
+
+
+def digest(dry):
+    """Post a summary of the latest items from every source (ignores state)."""
+    now = now_utc()
+    ok = True
+    try:  # KEV: added in the last 7 days
+        cutoff = (now - timedelta(days=7)).date().isoformat()
+        vulns = [v for v in get(KEV_URL).json().get("vulnerabilities", []) if v.get("dateAdded", "") >= cutoff]
+        vulns.sort(key=lambda v: v.get("dateAdded", ""), reverse=True)
+        lines = [clean(f"`{v['dateAdded'][5:]}` [{v['cveID']}](https://nvd.nist.gov/vuln/detail/{v['cveID']}) "
+                       f"{v.get('vendorProject')} {v.get('product')}"
+                       f"{' 💰ransomware' if v.get('knownRansomwareCampaignUse') == 'Known' else ''}", 250) for v in vulns]
+        ok &= section("kev", f"🚨 CISA KEV - added in last 7 days ({len(lines)})", lines, dry)
+    except Exception as e:
+        log.error("digest kev: %s", e); ok = False
+    try:  # NVD: last 24h, >= min_cvss, highest first
+        fmt = "%Y-%m-%dT%H:%M:%S.000"
+        headers = {"apiKey": os.environ["NVD_API_KEY"]} if os.environ.get("NVD_API_KEY") else {}
+        data = get(NVD_URL, headers=headers, params={
+            "pubStartDate": (now - timedelta(days=1)).strftime(fmt), "pubEndDate": now.strftime(fmt),
+            "resultsPerPage": 2000}).json()
+        rows = []
+        for w in data.get("vulnerabilities", []):
+            c = w.get("cve", {})
+            if c.get("vulnStatus") == "Rejected":
+                continue
+            score, sev = cvss(c)
+            desc = next((d["value"] for d in c.get("descriptions", []) if d.get("lang") == "en"), "")
+            if (score or 0) >= CONFIG["min_cvss"] or matches(desc):
+                rows.append((score or 0, c["id"], desc))
+        rows.sort(reverse=True)
+        lines = [clean(f"**{sc}** [{cid}](https://nvd.nist.gov/vuln/detail/{cid}) {d}", 200) for sc, cid, d in rows[:25]]
+        ok &= section("cve", f"🛡️ CVEs last 24h - CVSS ≥ {CONFIG['min_cvss']} ({len(rows)})", lines, dry)
+    except Exception as e:
+        log.error("digest cve: %s", e); ok = False
+    try:  # ransomware.live: latest 20 victims
+        data = get(RANSOM_URL).json()
+        victims = data if isinstance(data, list) else data.get("victims", data.get("data", []))
+        key = lambda v: str(v.get("discovered") or v.get("attackdate") or "")
+        victims = sorted(victims, key=key, reverse=True)[:20]
+        lines = []
+        for v in victims:
+            name = v.get("victim") or v.get("post_title") or "?"
+            grp = v.get("group") or v.get("group_name") or "?"
+            cc = (v.get("country") or "??").upper()
+            flag = " 🔴" if cc in {c.upper() for c in CONFIG["highlight_countries"]} else ""
+            lines.append(clean(f"`{key(v)[:10]}` **{name}** - {grp} ({cc}){flag}", 200))
+        ok &= section("ransom", "💀 Latest ransomware leak-site victims", lines, dry)
+    except Exception as e:
+        log.error("digest ransom: %s", e); ok = False
+    lines = []  # news: latest 4 per feed
+    for name, url in CONFIG["news_feeds"].items():
+        try:
+            for e in feedparser.parse(get(url).content).entries[:4]:
+                lines.append(clean(f"[{e.get('title', '')}]({e.get('link')}) - *{name}*", 300))
+        except Exception as ex:
+            log.warning("digest news %s: %s", name, ex)
+    ok &= section("news", "📰 Latest security headlines", lines, dry)
+    return ok
+
+
 SOURCES = {"kev": check_kev, "cve": check_nvd, "ransom": check_ransom, "news": check_news}
 
 
@@ -357,6 +433,7 @@ def main():
     ap.add_argument("--loop", type=int, metavar="SECONDS", help="repeat every N seconds (min 300)")
     ap.add_argument("--dry-run", action="store_true", help="print instead of posting; don't save state")
     ap.add_argument("--only", default="kev,cve,ransom,news", help="comma list of: kev,cve,ransom,news")
+    ap.add_argument("--digest", action="store_true", help="post a summary of the latest items and exit")
     ap.add_argument("--test", action="store_true", help="post a test message to each webhook and exit")
     ap.add_argument("--state", default=str(Path(__file__).with_name("threatwatch_state.json")))
     args = ap.parse_args()
@@ -366,6 +443,9 @@ def main():
     bad = [s for s in only if s not in SOURCES]
     if bad:
         sys.exit(f"Unknown source(s): {', '.join(bad)}")
+
+    if args.digest:
+        sys.exit(0 if digest(args.dry_run) else 1)
 
     if args.test:
         ok = True

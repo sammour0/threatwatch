@@ -5,10 +5,11 @@ on:
     - cron: "7,37 * * * *"   # every 30 min (UTC); off the hour to avoid GitHub delays
   workflow_dispatch:          # adds a "Run workflow" button for manual runs
     inputs:
-      test:
-        description: "Only send a test message to Discord"
-        type: boolean
-        default: false
+      mode:
+        description: "check = new items only, digest = latest update summary, test = test message"
+        type: choice
+        options: [check, digest, test]
+        default: check
 
 permissions:
   contents: write             # lets the job commit threatwatch_state.json
@@ -32,7 +33,7 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Check feeds and post to Discord
-        run: python threatwatch.py ${{ inputs.test && '--test' || '' }}
+        run: python threatwatch.py ${{ inputs.mode == 'digest' && '--digest' || inputs.mode == 'test' && '--test' || '' }}
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           DISCORD_WEBHOOK_KEV: ${{ secrets.DISCORD_WEBHOOK_KEV }}
