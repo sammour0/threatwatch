@@ -357,6 +357,7 @@ def main():
     ap.add_argument("--loop", type=int, metavar="SECONDS", help="repeat every N seconds (min 300)")
     ap.add_argument("--dry-run", action="store_true", help="print instead of posting; don't save state")
     ap.add_argument("--only", default="kev,cve,ransom,news", help="comma list of: kev,cve,ransom,news")
+    ap.add_argument("--test", action="store_true", help="post a test message to each webhook and exit")
     ap.add_argument("--state", default=str(Path(__file__).with_name("threatwatch_state.json")))
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -365,6 +366,14 @@ def main():
     bad = [s for s in only if s not in SOURCES]
     if bad:
         sys.exit(f"Unknown source(s): {', '.join(bad)}")
+
+    if args.test:
+        ok = True
+        for kind in SOURCES:
+            embed = {"title": f"✅ ThreatWatch test ({kind})", "color": COLORS[kind],
+                     "description": "Webhook works. Real alerts will appear here as new items come out."}
+            ok &= post(kind, [embed])
+        sys.exit(0 if ok else 1)
 
     state_path = Path(args.state)
     while True:
